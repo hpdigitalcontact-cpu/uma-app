@@ -48,10 +48,6 @@ const ready=new Promise(async done=>{if(ss&&!inv)try{const me=await rpc('me');if
 window.claude={use:async n=>{await ready;return n=='db'?db:n=='assets'?(window.UMA_ME.role=='logistics'?null:assets):n=='sample'?sample:n=='dictation'?dict:null}};
 document.addEventListener('submit',e=>{if(e.target.id=='ped')e.preventDefault()});
 
-/* reprise des données, une seule fois, par Hugo ou Rémi : adresse finissant par #import */
-const imp=()=>{if(location.hash!='#import'||window.UMA_ME?.role!='founder')return;const D=$('dlg');D.innerHTML='<div class="tm"><h2>Importer les données</h2><p>Choisissez le fichier préparé par Claude.</p><input type="file" id="im-f" accept=".json" aria-label="Fichier de données"><p id="im-s" role="status"></p></div>';$('im-f').onchange=async e=>{const o=JSON.parse(await e.target.files[0].text()),a=Object.entries(o.docs),b=Object.entries(o.files||{});let n=0;const s=()=>$('im-s').textContent=`${++n} sur ${a.length+b.length}`;try{for(const[k,d]of a){const[c,i]=k.split('/');await rpc('doc_write',{op:'set',c,i,d});s()}for(const[i,f]of b){await rpc('file_put',{i,mime:f.mime,small:f.small,big:f.big||null});s()}$('im-s').textContent='Import terminé. Rechargement…';setTimeout(()=>location.replace(location.pathname),900)}catch(x){$('im-s').textContent='Arrêté à '+n+' : '+(x.msg||x.code)}};D.showModal()};
-ready.then(()=>setTimeout(imp,300));addEventListener('hashchange',imp);
-
 /* bas du menu : déconnexion, et accès de l'équipe pour Hugo et Rémi */
 const RN={founder:['Accès complet','Full access'],assistant:['Assistante','Assistant'],factory:['Usine','Factory'],logistics:['Logistique','Logistics']};
 window.UMA_OUT=()=>{const m=window.UMA_ME;return m?`<div class="me">${m.role=='founder'?'<button data-u="team">Accès de l’équipe</button>':`<span>${esc(m.name)}</span>`}<button data-u="out">${m.role=='factory'||m.role=='logistics'?'Log out':'Se déconnecter'}</button></div>`:''};
