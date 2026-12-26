@@ -1,2 +1,3 @@
-# uma-app
-UMA team app
+# UMA
+
+Internal team app. Access by invitation only.
