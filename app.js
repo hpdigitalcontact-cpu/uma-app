@@ -397,4 +397,8 @@ async function start(d){
   use('dictation').then(a=>{dict=a;if(!a)return;a.onFinal(({text})=>{S.draft=S.draft?S.draft+text:text.trimStart();live='';try{localStorage.umaDraft=S.draft}catch{}micUI()});a.onPartial(({text})=>{live=text.trim();micUI()});a.onState(({state,reason})=>{mst=state;if(state=='idle')live='';micUI();if(reason=='upstream_error'||reason=='rate_limited')say('La dictée s’est interrompue. Votre texte est gardé, touchez le micro pour reprendre.');if(state=='idle'&&dirty)soon()});soon()});
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);
+window.UMA_X={D,PE,TY,LG,save,create,addNote,setDone,me,now,dt,go(k,i){const l=D.lines[i],s=D.shipments[i],oi=k=='order'?i:k=='piece'?l?.order:k=='shipment'?sos({id:i,...s})[0]?.id:'',v=VIEWS[S.role];if(oi&&D.orders[oi])S.year=yr(D.orders[oi]);
+  const[h,sel]=k=='lead'?['leads','[data-a=lead][data-i="'+CSS.escape(i)+'"]']:k=='shipment'?['logistics','#sh-'+CSS.escape(i)]:k=='piece'?['production','#pc-'+CSS.escape(i)]:v.includes('orders')?['order-'+i,'h1']:['production','#po-'+CSS.escape(i)];
+  if(k=='shipment')S.open['sh'+i]=true;if(h=='production')S.open['po'+oi]=true;if(location.hash=='#'+h)draw(1);else location.hash=h;
+  setTimeout(()=>{const e=document.querySelector(sel);if(!e)return;const c=e.closest('article')||e;c.scrollIntoView({block:'center'});if(sel!='h1'){c.classList.add('ai-hit');setTimeout(()=>c.classList.remove('ai-hit'),2500)}},350)}};
 }

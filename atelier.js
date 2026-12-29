@@ -16,8 +16,9 @@ const lock=f=>navigator.locks?navigator.locks.request('umaS',f):f();
 let rf=null;const refresh=used=>rf||=lock(async()=>{const o=saved();if(o&&o.a!=used){ss=o;return}keep(await call('/auth/v1/token?grant_type=refresh_token',{refresh_token:ss.r}))}).finally(()=>rf=null);
 const renew=used=>refresh(used).catch(e=>{if(dead(e))bye();throw e});
 addEventListener('storage',e=>{if(e.key=='umaS'&&!e.newValue&&ss)bye()});
-async function rpc(fn,args){if(!ss)throw{code:'expired'};if(ss.x-Date.now()<60000)await renew(ss.a);const used=ss.a;
-  try{return await call('/rest/v1/rpc/'+fn,args,used)}catch(e){if(e.code!='expired')throw e;await renew(used);return call('/rest/v1/rpc/'+fn,args,ss.a)}}
+async function authed(path,args){if(!ss)throw{code:'expired'};if(ss.x-Date.now()<60000)await renew(ss.a);const used=ss.a;
+  try{return await call(path,args,used)}catch(e){if(e.code!='expired')throw e;await renew(used);return call(path,args,ss.a)}}
+const rpc=(fn,args)=>authed('/rest/v1/rpc/'+fn,args);
 const bye=()=>{keep(null);location.replace(location.pathname)};
 /* données : une copie en mémoire, mise à jour toutes les 8 secondes */
 const st={},subs=[];let cur=null,busy=0,timer=0;
@@ -38,7 +39,8 @@ const assets={upload:async f=>{const b=await createImageBitmap(f).catch(()=>{thr
 /* dictée du navigateur */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let dict=null;
 if(SR){let on={},r=null;dict={onFinal:f=>on.f=f,onPartial:f=>on.p=f,onState:f=>on.s=f,stop:async()=>r?.stop(),start:async()=>{r=new SR;r.lang='fr-FR';r.continuous=true;r.interimResults=true;r.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;e.results[i].isFinal?on.f?.({text:t}):p+=t}on.p?.({text:p})};r.onstart=()=>on.s?.({state:'listening'});r.onerror=e=>on.s?.({state:'idle',reason:e.error=='network'?'upstream_error':''});r.onend=()=>on.s?.({state:'idle'});r.start()}}}
-const sample=C.ai?Object.assign(()=>{},{json:async t=>{if(ss.x-Date.now()<60000)await renew(ss.a);return call('/functions/v1/ai',{prompt:t},ss.a)}}):null;
+/* assistant : actif dès que la clé est posée côté serveur */
+window.UMA_AI=b=>authed('/functions/v1/ai',b);
 
 /* écran de connexion */
 const link=new URLSearchParams(location.hash.slice(1)),inv=link.get('code')&&{code:link.get('code'),email:link.get('email')||'',reset:link.get('reset')=='1'};if(inv){history.replaceState(null,'',location.pathname);keep(null)}
@@ -51,7 +53,8 @@ function gate(done){const L=$('gate');L.hidden=false;$('sp').classList.add('off'
       catch(x){paint(x.code=='offline'?_('Pas de connexion internet. Réessayez.','No internet connection. Please try again.'):x.code=='link'?_('Ce lien n’est plus valable. Demandez-en un nouveau.','This link is no longer valid. Ask for a new one.'):x.code=='weak_password'?_('Mot de passe trop simple. Choisissez-en un plus long.','Password too weak. Choose a longer one.'):x.code=='off'?_('Votre accès n’est pas actif. Contactez Hugo ou Rémi.','Your access is not active. Contact Hugo or Rémi.'):x.status==429?_('Trop d’essais. Attendez une minute.','Too many attempts. Wait one minute.'):_('E-mail ou mot de passe incorrect.','Wrong e-mail or password.'));$('g-m').value=email;$('g-p').focus()}};
     $(inv||$('g-m').value?'g-p':'g-m').focus()};paint()}
 const ready=new Promise(async done=>{while(ss&&!inv)try{const me=await rpc('me');if(me)return done(me);keep(null)}catch(e){if(dead(e)){keep(null);break}$('wait').textContent=e.code=='offline'?_('Pas de connexion internet. Nouvel essai…','No internet connection. Trying again…'):_('Le serveur ne répond pas. Nouvel essai…','The server is not responding. Trying again…');await new Promise(r=>setTimeout(r,5000))}gate(done)}).then(async me=>{window.UMA_ME=me;await pull();return me});
-window.claude={use:async n=>{await ready;return n=='db'?db:n=='assets'?(window.UMA_ME.role=='logistics'?null:assets):n=='sample'?sample:n=='dictation'?dict:null}};
+window.UMA_READY=ready;window.UMA_AI_OK=ready.then(()=>window.UMA_AI({ping:1})).then(r=>!!r?.ok).catch(()=>false);
+window.claude={use:async n=>{await ready;return n=='db'?db:n=='assets'?(window.UMA_ME.role=='logistics'?null:assets):n=='sample'?(await window.UMA_AI_OK?Object.assign(()=>{},{json:t=>window.UMA_AI({prompt:t})}):null):n=='dictation'?dict:null}};
 document.addEventListener('submit',e=>{if(e.target.id=='ped')e.preventDefault()});
 
 /* bas du menu : déconnexion, et accès de l'équipe pour Hugo et Rémi */
