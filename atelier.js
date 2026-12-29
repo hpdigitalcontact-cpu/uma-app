@@ -9,9 +9,15 @@ let ss=null;try{ss=JSON.parse(localStorage.umaS||'null')}catch{}
 const keep=s=>{ss=s&&{a:s.access_token,r:s.refresh_token,x:Date.now()+(s.expires_in||3600)*1000};try{ss?localStorage.umaS=JSON.stringify(ss):localStorage.removeItem('umaS')}catch{}};
 async function call(path,body,auth){const h={'Content-Type':'application/json',apikey:C.key};if(auth)h.Authorization='Bearer '+auth;let r;try{r=await fetch(C.url+path,{method:'POST',headers:h,body:JSON.stringify(body||{})})}catch{throw{code:'offline'}}
   const j=await r.json().catch(()=>null);if(!r.ok)throw{code:r.status==401?'expired':/not_allowed|not_member/.test(j?.message||'')||r.status==403?'invalid_argument':j?.error_code||j?.code||'error',status:r.status,msg:j?.message||j?.msg||j?.error_description||''};return j}
-let rf=null;const refresh=()=>rf||=call('/auth/v1/token?grant_type=refresh_token',{refresh_token:ss.r}).then(keep).finally(()=>rf=null);
-async function rpc(fn,args){if(!ss)throw{code:'expired'};if(ss.x-Date.now()<60000)await refresh().catch(e=>{if(e.code=='offline')throw e;bye();throw e});
-  try{return await call('/rest/v1/rpc/'+fn,args,ss.a)}catch(e){if(e.code!='expired')throw e;await refresh().catch(x=>{if(x.code!='offline')bye();throw x});return call('/rest/v1/rpc/'+fn,args,ss.a)}}
+/* La session reste ouverte des mois. Un jeton de renouvellement ne sert qu'une fois : un seul onglet renouvelle, les autres reprennent son résultat.
+   On ne déconnecte que si le serveur refuse vraiment la session, jamais pour une coupure ou une panne. */
+const saved=()=>{try{return JSON.parse(localStorage.umaS||'null')}catch{return null}},dead=e=>[400,401,403].includes(e?.status);
+const lock=f=>navigator.locks?navigator.locks.request('umaS',f):f();
+let rf=null;const refresh=used=>rf||=lock(async()=>{const o=saved();if(o&&o.a!=used){ss=o;return}keep(await call('/auth/v1/token?grant_type=refresh_token',{refresh_token:ss.r}))}).finally(()=>rf=null);
+const renew=used=>refresh(used).catch(e=>{if(dead(e))bye();throw e});
+addEventListener('storage',e=>{if(e.key=='umaS'&&!e.newValue&&ss)bye()});
+async function rpc(fn,args){if(!ss)throw{code:'expired'};if(ss.x-Date.now()<60000)await renew(ss.a);const used=ss.a;
+  try{return await call('/rest/v1/rpc/'+fn,args,used)}catch(e){if(e.code!='expired')throw e;await renew(used);return call('/rest/v1/rpc/'+fn,args,ss.a)}}
 const bye=()=>{keep(null);location.replace(location.pathname)};
 /* données : une copie en mémoire, mise à jour toutes les 8 secondes */
 const st={},subs=[];let cur=null,busy=0,timer=0;
@@ -32,7 +38,7 @@ const assets={upload:async f=>{const b=await createImageBitmap(f).catch(()=>{thr
 /* dictée du navigateur */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let dict=null;
 if(SR){let on={},r=null;dict={onFinal:f=>on.f=f,onPartial:f=>on.p=f,onState:f=>on.s=f,stop:async()=>r?.stop(),start:async()=>{r=new SR;r.lang='fr-FR';r.continuous=true;r.interimResults=true;r.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;e.results[i].isFinal?on.f?.({text:t}):p+=t}on.p?.({text:p})};r.onstart=()=>on.s?.({state:'listening'});r.onerror=e=>on.s?.({state:'idle',reason:e.error=='network'?'upstream_error':''});r.onend=()=>on.s?.({state:'idle'});r.start()}}}
-const sample=C.ai?Object.assign(()=>{},{json:async t=>{if(ss.x-Date.now()<60000)await refresh();return call('/functions/v1/ai',{prompt:t},ss.a)}}):null;
+const sample=C.ai?Object.assign(()=>{},{json:async t=>{if(ss.x-Date.now()<60000)await renew(ss.a);return call('/functions/v1/ai',{prompt:t},ss.a)}}):null;
 
 /* écran de connexion */
 const link=new URLSearchParams(location.hash.slice(1)),inv=link.get('code')&&{code:link.get('code'),email:link.get('email')||'',reset:link.get('reset')=='1'};if(inv){history.replaceState(null,'',location.pathname);keep(null)}
@@ -44,7 +50,7 @@ function gate(done){const L=$('gate');L.hidden=false;$('sp').classList.add('off'
         keep(await call('/auth/v1/token?grant_type=password',{email,password}));const me=await rpc('me');if(!me){keep(null);throw{code:'off'}}L.hidden=true;$('sp').classList.remove('off');done(me)}
       catch(x){paint(x.code=='offline'?_('Pas de connexion internet. Réessayez.','No internet connection. Please try again.'):x.code=='link'?_('Ce lien n’est plus valable. Demandez-en un nouveau.','This link is no longer valid. Ask for a new one.'):x.code=='weak_password'?_('Mot de passe trop simple. Choisissez-en un plus long.','Password too weak. Choose a longer one.'):x.code=='off'?_('Votre accès n’est pas actif. Contactez Hugo ou Rémi.','Your access is not active. Contact Hugo or Rémi.'):x.status==429?_('Trop d’essais. Attendez une minute.','Too many attempts. Wait one minute.'):_('E-mail ou mot de passe incorrect.','Wrong e-mail or password.'));$('g-m').value=email;$('g-p').focus()}};
     $(inv||$('g-m').value?'g-p':'g-m').focus()};paint()}
-const ready=new Promise(async done=>{if(ss&&!inv)try{const me=await rpc('me');if(me)return done(me);keep(null)}catch(e){if(e.code=='offline'){$('wait').textContent=_('Pas de connexion internet. Rechargez la page.','No internet connection. Reload the page.');return}keep(null)}gate(done)}).then(async me=>{window.UMA_ME=me;await pull();return me});
+const ready=new Promise(async done=>{while(ss&&!inv)try{const me=await rpc('me');if(me)return done(me);keep(null)}catch(e){if(dead(e)){keep(null);break}$('wait').textContent=e.code=='offline'?_('Pas de connexion internet. Nouvel essai…','No internet connection. Trying again…'):_('Le serveur ne répond pas. Nouvel essai…','The server is not responding. Trying again…');await new Promise(r=>setTimeout(r,5000))}gate(done)}).then(async me=>{window.UMA_ME=me;await pull();return me});
 window.claude={use:async n=>{await ready;return n=='db'?db:n=='assets'?(window.UMA_ME.role=='logistics'?null:assets):n=='sample'?sample:n=='dictation'?dict:null}};
 document.addEventListener('submit',e=>{if(e.target.id=='ped')e.preventDefault()});
 
